@@ -1,0 +1,222 @@
+# ai-testing — devcontainer services
+# Langfuse v4 (web + worker) + backing services as sidecars.
+# All state bind-mounted to host. Port offset: +100.
+services:
+  app:
+    image: ai-testing:local
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+      args:
+        BASE_IMAGE_DIGEST: ${BASE_IMAGE_DIGEST}
+        APT_ZSH_VERSION: ${APT_ZSH_VERSION}
+        APT_GIT_VERSION: ${APT_GIT_VERSION}
+        MISE_VERSION: ${MISE_VERSION}
+        KOTLIN_JUPYTER_KERNEL_VERSION: ${KOTLIN_JUPYTER_KERNEL_VERSION}
+    volumes:
+      - ..:/workspace:cached
+      - ${HOME}/.aws/config:/home/vscode/.aws/config:ro
+      - ${HOME}/.aws/credentials:/home/vscode/.aws/credentials:ro
+      - ${HOME}/.aws/sso:/home/vscode/.aws/sso
+    command: sleep infinity
+    environment:
+      # Langfuse connection (for notebooks and tracing modules)
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: pk-lf-dev-default
+      LANGFUSE_SECRET_KEY: sk-lf-dev-default
+      LANGFUSE_BASEURL: http://langfuse-web:3000
+      # Langfuse OTel endpoint (for TS/Java/Kotlin notebooks)
+      LANGFUSE_OTEL_ENDPOINT: http://langfuse-web:3000/api/public/otel
+      LANGFUSE_OTEL_AUTH: "Basic cGstbGYtZGV2LWRlZmF1bHQ6c2stbGYtZGV2LWRlZmF1bHQ="
+      # Disable LangSmith (Constitution: Compliance & Security)
+      LANGCHAIN_TRACING_V2: "false"
+      # Block botocore metadata walk (Constitution: Principle IV)
+      AWS_EC2_METADATA_DISABLED: "true"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    healthcheck:
+      test: ["CMD-SHELL", "node --version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    depends_on:
+      - langfuse-web
+
+  # ── Langfuse Web (API + UI) ─────────────────────────────────────────────────
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:4
+    restart: unless-stopped
+    depends_on: &langfuse-depends-on
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://langfuse:langfuse@postgres:5432/langfuse
+      NEXTAUTH_URL: http://localhost:3100
+      NEXTAUTH_SECRET: dev-secret-not-for-production
+      SALT: dev-salt-not-for-production
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      TELEMETRY_ENABLED: "false"
+      # v4 write mode: dual supports both legacy SDK and OTel ingestion
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual"
+      # ClickHouse
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      # Redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: langfuse-redis-dev
+      # S3 / MinIO — event upload
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minioadmin
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: minioadmin
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "events/"
+      # S3 / MinIO — media upload
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minioadmin
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: minioadmin
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: "media/"
+      # Auto-provision default org, project, and API keys on first boot
+      LANGFUSE_INIT_ORG_ID: org-dev
+      LANGFUSE_INIT_ORG_NAME: "AI Testing Dev"
+      LANGFUSE_INIT_PROJECT_ID: proj-default
+      LANGFUSE_INIT_PROJECT_NAME: ai-testing-default
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-dev-default
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-dev-default
+      LANGFUSE_INIT_USER_EMAIL: dev@ai-testing.local
+      LANGFUSE_INIT_USER_PASSWORD: devpassword
+      LANGFUSE_INIT_USER_NAME: Developer
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:3000/api/public/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 15
+
+  # ── Langfuse Worker (processes ingestion queue → ClickHouse) ─────────────────
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4
+    restart: unless-stopped
+    depends_on: *langfuse-depends-on
+    environment:
+      <<: *langfuse-env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:3030/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+  # ── Postgres (Langfuse metadata) ────────────────────────────────────────────
+  postgres:
+    image: ${POSTGRES_IMAGE}@${POSTGRES_IMAGE_DIGEST}
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: langfuse
+      POSTGRES_DB: langfuse
+    ports:
+      - "127.0.0.1:5532:5432"
+    volumes:
+      - ../.langfuse/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse -d langfuse >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 10
+
+  # ── ClickHouse (Langfuse analytics) ─────────────────────────────────────────
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.12
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: clickhouse
+    ports:
+      - "127.0.0.1:8223:8123"
+      - "127.0.0.1:9100:9000"
+    volumes:
+      - ../.langfuse/data/clickhouse:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 10
+
+  # ── Redis (Langfuse caching/queues) ─────────────────────────────────────────
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: >
+      --requirepass langfuse-redis-dev
+      --maxmemory-policy noeviction
+    ports:
+      - "127.0.0.1:6479:6379"
+    volumes:
+      - ../.langfuse/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "langfuse-redis-dev", "ping"]
+      interval: 3s
+      timeout: 5s
+      start_period: 5s
+      retries: 10
+
+  # ── MinIO (Langfuse object storage) ─────────────────────────────────────────
+  minio:
+    image: minio/minio
+    restart: unless-stopped
+    entrypoint: sh
+    # Create the 'langfuse' bucket before starting the server
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "127.0.0.1:9200:9000"
+      - "127.0.0.1:9201:9001"
+    volumes:
+      - ../.langfuse/data/minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 5s
+      start_period: 5s
+      retries: 10

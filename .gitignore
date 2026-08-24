@@ -1,0 +1,51 @@
+# === Langfuse persistent state (bind-mounted, never committed) ===
+.langfuse/data/*
+!.langfuse/data/.gitkeep
+
+# === Python ===
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+uv.lock
+
+# === Node / TypeScript ===
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# === Java / Kotlin / Gradle ===
+.gradle/
+build/
+out/
+*.class
+*.jar
+*.iml
+.idea/
+
+# === Jupyter Notebooks (strip outputs before commit) ===
+# Use nbstripout or clear outputs manually
+.ipynb_checkpoints/
+
+# === OS ===
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+
+# === IDE ===
+.vscode/
+*.code-workspace
+
+# === Environment (secrets never committed) ===
+.env
+.env.local
+!.env.example
+.devcontainer/.env
+!.devcontainer/.env.example

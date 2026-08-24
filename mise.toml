@@ -1,0 +1,14 @@
+# ai-testing — polyglot version manager configuration
+# Versions are sourced from .devcontainer/.env via [env] _.file
+# so there is one source of truth for pins.
+
+[env]
+_.file = ".devcontainer/.env"
+
+[tools]
+python = "{{ env.PYTHON_VERSION }}"
+node = "{{ env.NODE_VERSION }}"
+java = "{{ env.JAVA_VERSION }}"
+kotlin = "{{ env.KOTLIN_VERSION }}"
+gradle = "{{ env.GRADLE_VERSION }}"
+uv = "{{ env.UV_VERSION }}"

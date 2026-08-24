@@ -1,0 +1,29 @@
+# Golden dataset: hello-trace (template notebook demo)
+# A simple dataset for verifying the framework works end-to-end.
+# Each case is a prompt + expected behavior (not exact output, since LLMs vary).
+---
+cases:
+  - id: "greeting-short"
+    input:
+      prompt: "Say hello in exactly 3 words."
+      model_id: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    expected_output:
+      max_words: 5
+      contains_greeting: true
+      language: "english"
+
+  - id: "counting-task"
+    input:
+      prompt: "Count from 1 to 5, separated by commas."
+      model_id: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    expected_output:
+      contains: "1, 2, 3, 4, 5"
+      max_words: 10
+
+  - id: "factual-simple"
+    input:
+      prompt: "What is the capital of France? Answer in one word."
+      model_id: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    expected_output:
+      exact_match: "Paris"
+      max_words: 1

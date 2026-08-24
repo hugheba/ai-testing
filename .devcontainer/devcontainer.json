@@ -1,0 +1,39 @@
+{
+  "name": "ai-testing",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "postCreateCommand": "bash .devcontainer/scripts/devcontainer-phase.sh postcreate",
+  "postStartCommand": "bash .devcontainer/scripts/devcontainer-phase.sh poststart",
+  "forwardPorts": [3100, 5532, 9100],
+  "portsAttributes": {
+    "3100": { "label": "Langfuse UI" },
+    "5532": { "label": "Postgres (Langfuse)" },
+    "9100": { "label": "MinIO" }
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+        "python.disableInstallationCheck": true,
+        "python.terminal.activateEnvironment": true,
+        "jupyter.notebookFileRoot": "${workspaceFolder}",
+        "omnisharp.autoStart": false,
+        "dotnetAcquisitionExtension.enableTelemetry": false,
+        "remote.autoForwardPorts": false
+      },
+      "extensions": [
+        "ms-toolsai.jupyter",
+        "donjayamanne.typescript-notebook",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "EditorConfig.EditorConfig",
+        "redhat.java",
+        "fwcd.kotlin",
+        "hverlin.mise-vscode",
+        "tamasfe.even-better-toml"
+      ]
+    }
+  },
+  "remoteUser": "vscode"
+}

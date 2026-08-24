@@ -1,0 +1,143 @@
+{
+    "cells": [
+        {
+            "language": "markdown",
+            "source": [
+                "# Hello Trace (TypeScript)\n",
+                "\n",
+                "A minimal example demonstrating:\n",
+                "1. Load runtime config from root `.env`\n",
+                "2. Setup Langfuse tracing via OTel\n",
+                "3. Call a Bedrock model via LangChain.js\n",
+                "4. Verify trace appears in Langfuse UI\n",
+                "\n",
+                "The Python and Kotlin notebooks do the exact same thing in their respective\n",
+                "languages so you can compare patterns side-by-side.\n",
+                "\n",
+                "**Langfuse UI**: http://localhost:3100\n",
+                "\n",
+                "**Prerequisites**: devcontainer running, `aws sso login` on host, root `.env` configured"
+            ],
+            "outputs": []
+        },
+        {
+            "language": "typescript",
+            "source": [
+                "// Parameters - change these to test different models/prompts\n",
+                "const params = {\n",
+                "  modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',\n",
+                "  prompt: 'What is the capital of France? Answer in one word.',\n",
+                "  langfuseProject: 'ai-testing-default',\n",
+                "  datasetPath: '../../datasets/golden/hello-trace/cases.yaml',\n",
+                "};"
+            ],
+            "outputs": []
+        },
+        {
+            "language": "typescript",
+            "source": [
+                "// Step 1: Load root .env and show config\n",
+                "import { readFileSync } from 'fs';\n",
+                "import { resolve } from 'path';\n",
+                "\n",
+                "try {\n",
+                "  const envContent = readFileSync(resolve('../../.env'), 'utf-8');\n",
+                "  for (const line of envContent.split('\\n')) {\n",
+                "    const trimmed = line.trim();\n",
+                "    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;\n",
+                "    const [key, ...rest] = trimmed.split('=');\n",
+                "    if (!process.env[key.trim()]) process.env[key.trim()] = rest.join('=').trim();\n",
+                "  }\n",
+                "} catch (e) { /* .env optional */ }\n",
+                "\n",
+                "const config = {\n",
+                "  awsProfile: process.env.AWS_PROFILE || '(not set - edit root .env)',\n",
+                "  awsRegion: process.env.AWS_REGION || 'us-east-1',\n",
+                "  langfuseHost: process.env.LANGFUSE_HOST || 'http://langfuse-web:3000',\n",
+                "  langfusePublicKey: process.env.LANGFUSE_PUBLIC_KEY || 'pk-lf-dev-default',\n",
+                "  langfuseSecretKey: process.env.LANGFUSE_SECRET_KEY || 'sk-lf-dev-default',\n",
+                "  langfuseProject: process.env.LANGFUSE_PROJECT || params.langfuseProject,\n",
+                "};\n",
+                "\n",
+                "console.log(`AWS Profile: ${config.awsProfile}`);\n",
+                "console.log(`AWS Region:  ${config.awsRegion}`);\n",
+                "console.log(`Langfuse:    ${config.langfuseHost}`);\n",
+                "console.log(`Project:     ${config.langfuseProject}`);"
+            ],
+            "outputs": []
+        },
+        {
+            "language": "typescript",
+            "source": [
+                "// Step 2: Setup Langfuse tracing (OTel OTLP)\n",
+                "import { NodeSDK } from '@opentelemetry/sdk-node';\n",
+                "import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';\n",
+                "import { trace } from '@opentelemetry/api';\n",
+                "\n",
+                "const exporter = new OTLPTraceExporter({\n",
+                "  url: `${config.langfuseHost}/api/public/otel/v1/traces`,\n",
+                "  headers: {\n",
+                "    Authorization: `Basic ${Buffer.from(`${config.langfusePublicKey}:${config.langfuseSecretKey}`).toString('base64')}`,\n",
+                "  },\n",
+                "});\n",
+                "\n",
+                "const sdk = new NodeSDK({\n",
+                "  traceExporter: exporter,\n",
+                "  serviceName: config.langfuseProject,\n",
+                "});\n",
+                "sdk.start();\n",
+                "console.log('Tracing: connected');"
+            ],
+            "outputs": []
+        },
+        {
+            "language": "typescript",
+            "source": [
+                "// Step 3: Call Bedrock model via LangChain.js\n",
+                "import { ChatBedrockConverse } from '@langchain/aws';\n",
+                "\n",
+                "const tracer = trace.getTracer('hello-trace-ts');\n",
+                "\n",
+                "try {\n",
+                "  await tracer.startActiveSpan('bedrock-invoke', async (span) => {\n",
+                "    span.setAttribute('gen_ai.system', 'aws.bedrock');\n",
+                "    span.setAttribute('gen_ai.request.model', params.modelId);\n",
+                "\n",
+                "    const llm = new ChatBedrockConverse({\n",
+                "      model: params.modelId,\n",
+                "      region: config.awsRegion,\n",
+                "    });\n",
+                "\n",
+                "    const response = await llm.invoke(params.prompt);\n",
+                "    span.setAttribute('gen_ai.response', String(response.content));\n",
+                "    span.end();\n",
+                "\n",
+                "    console.log(`Prompt:   ${params.prompt}`);\n",
+                "    console.log(`Model:    ${params.modelId}`);\n",
+                "    console.log(`Response: ${response.content}`);\n",
+                "  });\n",
+                "} catch (e: any) {\n",
+                "  if (e.message?.includes('credentials') || e.name === 'CredentialsProviderError') {\n",
+                "    console.log('No AWS credentials. Run on HOST: aws sso login');\n",
+                "    console.log(`AWS_PROFILE=${config.awsProfile}`);\n",
+                "  } else {\n",
+                "    console.error(`Error: ${e.message}`);\n",
+                "  }\n",
+                "}"
+            ],
+            "outputs": []
+        },
+        {
+            "language": "typescript",
+            "source": [
+                "// Step 4: Flush traces and verify\n",
+                "await sdk.shutdown();\n",
+                "\n",
+                "console.log('\\n--- Done ---');\n",
+                "console.log(`Check trace at: http://localhost:3100`);\n",
+                "console.log(`Project: ${config.langfuseProject}`);"
+            ],
+            "outputs": []
+        }
+    ]
+}

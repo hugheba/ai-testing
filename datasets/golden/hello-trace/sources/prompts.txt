@@ -1,0 +1,6 @@
+# Simple prompts for verifying LLM connectivity and trace pipeline.
+# Used by the template hello-trace notebooks across all three languages.
+
+Say hello in exactly 3 words.
+Count from 1 to 5, separated by commas.
+What is the capital of France? Answer in one word.
