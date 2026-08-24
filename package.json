@@ -5,12 +5,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@langchain/core": "0.3.56",
-    "langchain": "0.3.20",
-    "@langchain/aws": "0.1.8",
-    "@langchain/langgraph": "0.2.60",
-    "@opentelemetry/sdk-node": "0.57.2",
-    "@opentelemetry/exporter-trace-otlp-http": "0.57.2",
+    "@langchain/core": "1.2.9",
+    "langchain": "1.5.10",
+    "@langchain/aws": "1.4.4",
+    "@langchain/langgraph": "1.4.12",
+    "@opentelemetry/sdk-node": "0.221.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.221.0",
     "@opentelemetry/semantic-conventions": "1.30.0",
     "langfuse": "3.38.20"
   },
